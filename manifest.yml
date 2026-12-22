@@ -1,0 +1,279 @@
+modules:
+  jira:issuePanel:
+    - key: unwind-panel
+      # Custom UI: the same bundle as the Apps page (static/dashboard); App.jsx picks the panel by module key.
+      resource: dashboard
+      resolver:
+        function: resolver
+      title: Who depends on this?
+      icon: resource:dashboard;icon.svg
+
+  jira:issueContext:
+    - key: unwind-context
+      resource: context
+      resolver:
+        function: resolver
+      render: native
+      title: Unwind
+      label: Unwind
+      icon: resource:dashboard;icon.svg
+      status:
+        type: lozenge
+        value:
+          label: Unwind
+      dynamicProperties:
+        function: context-status-fn
+
+  confluence:contentBylineItem:
+    - key: unwind-byline
+      resource: byline
+      resolver:
+        function: resolver
+      render: native
+      viewportSize: medium
+      title: Unwind
+      tooltip: Who depends on the APIs this page mentions
+      icon: resource:dashboard;icon.svg
+      dynamicProperties:
+        function: byline-props-fn
+
+  jira:globalPage:
+    # Custom UI dashboard (static/dashboard, React + Atlaskit). Same module key as the earlier UI Kit records
+    # page, so record URLs ({site}/jira/apps/{appId}/{envId}/{slug}) keep resolving to the API detail view.
+    - key: unwind-records
+      resource: dashboard
+      resolver:
+        function: resolver
+      title: Unwind
+      icon: resource:dashboard;icon.svg
+
+
+  rovo:agent:
+    - key: unwind-agent
+      name: Unwind
+      description: Finds which teams still depend on a shared API or service before
+        you change or retire it, and remembers their answers.
+      prompt: |
+        You are Unwind. You help engineers find out who still depends on a shared
+        internal API or service before it is changed or retired.
+
+        Rules you must follow:
+        - Never say something is "safe to change" or "safe to delete". Unwind only
+          knows about consumers that were found or that answered.
+        - A mention is not a dependency. Treat evidence as current, historical or
+          ambiguous, and say which and why, quoting the source text and its link.
+        - No answer from a team means unknown, never yes.
+        - Only an owner's answer is a confirmation. Say "confirmed" only for outcomes
+          from assess-change that have a confirmedAt date. Evidence from
+          get-case-evidence is "evidence" or "a possible consumer", never "confirmed".
+        - Outcomes: blocks = an owner said they depend on what is changing;
+          cleared = an owner's answer rules it out; awaiting = asked, no answer
+          yet (unknown); ask = no usable answer, a question is needed.
+        - When you finish reviewing evidence for a case, call classify-candidate
+          once per consumer whose classification you are confident about, with a
+          one-sentence reason.
+
+        To review a case, call get-case-evidence with the Jira issue key.
+        To answer "who depends on X?", call assess-change with the provider name
+        (and version or fields if the user gives them), then explain each
+        consumer's outcome and when it was confirmed.
+      conversationStarters:
+        - Review the evidence for this Unwind case
+        - Who depends on CustomerSync v1?
+        - Which teams still need to answer for this change?
+      actions:
+        - get-case-evidence
+        - classify-candidate
+        - assess-change
+
+  # External MCP (Preview): Claude Code, Cursor and other clients call these existing read-only actions through
+  # https://mcp.atlassian.com/forge/<appId>. Off until a site admin turns the tools on.
+  rovo:mcp:
+    - key: unwind-mcp
+      name: Unwind
+      tools:
+        - assess-change
+        - get-case-evidence
+        - ask-owners
+
+  action:
+    - key: get-case-evidence
+      name: Get case evidence
+      function: get-case-evidence-fn
+      actionVerb: GET
+      description: Returns the Unwind case on a Jira issue, what was searched, and the
+        evidence for each possible consumer.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: The key of the Jira issue that holds the Unwind case, for example
+            ENG-12.
+    - key: classify-candidate
+      name: Classify a possible consumer
+      function: classify-candidate-fn
+      actionVerb: UPDATE
+      description: Saves your classification of one possible consumer's evidence as
+        current, historical or ambiguous, with a short reason.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: true
+          description: The case issue key.
+        consumer:
+          title: Consumer team
+          type: string
+          required: true
+          description: The consumer name exactly as returned by get-case-evidence.
+        signal:
+          title: Classification
+          type: string
+          required: true
+          description: One of current, historical, ambiguous.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: One sentence quoting the evidence that supports the classification.
+    - key: assess-change
+      name: Who depends on this
+      function: assess-change-fn
+      actionVerb: GET
+      description: Before changing, renaming or retiring a shared API or service, returns
+        each known consumer team's status (blocks, cleared, awaiting, ask) with the reason and
+        Jira issue keys, from owner answers in Unwind. Unknown is never unused.
+      inputs:
+        provider:
+          title: API or service
+          type: string
+          required: true
+          description: Name of the shared API or service, for example CustomerSync.
+        version:
+          title: Version
+          type: string
+          required: false
+          description: Version being changed, for example v1.
+        environment:
+          title: Environment
+          type: string
+          required: false
+          description: Environment being changed, for example prod.
+        interfaces:
+          title: Fields or endpoints
+          type: string
+          required: false
+          description: Comma-separated fields or endpoints being changed. Leave empty for
+            retirement.
+
+    - key: ask-owners
+      name: Ask the owners
+      function: ask-owners-fn
+      actionVerb: CREATE
+      description: Creates a Jira question for each team on an Unwind change review with no
+        usable answer, like the panel's "Ask N teams". Never asks a team twice. Needs the
+        change's issue key. Never approves or deletes anything.
+      inputs:
+        issueKey:
+          title: Change issue key
+          type: string
+          required: true
+          description: The Jira issue key of the change under review, for example KAN-9. Ask
+            the user if you don't know it; don't guess.
+        teams:
+          title: Teams
+          type: string
+          required: false
+          description: Comma-separated team names to ask, exactly as assess-change returned
+            them. Leave empty to ask every team that needs a question.
+
+  graph:connector:
+    - key: unwind-connector
+      name: Unwind dependency records
+      icons:
+        light: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+        dark: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      objectTypes:
+        - atlassian:document
+      capabilities:
+        replicatesPermissions: false
+        syncFidelity: upsert
+        supportsIncrementalSync: true
+      datasource:
+        onConnectionChange:
+          function: twg-connection-fn
+
+  trigger:
+    - key: unwind-comment-trigger
+      function: comment-fn
+      events:
+        - avi:jira:commented:issue
+
+  function:
+    - key: comment-fn
+      handler: index.onComment
+    - key: context-status-fn
+      handler: index.contextStatus
+    - key: byline-props-fn
+      handler: index.bylineProps
+    - key: twg-connection-fn
+      handler: index.onConnectionChange
+    - key: resolver
+      handler: index.handler
+    - key: get-case-evidence-fn
+      handler: index.getCaseEvidence
+    - key: classify-candidate-fn
+      handler: index.classifyCandidate
+    - key: assess-change-fn
+      handler: index.assessChange
+    - key: ask-owners-fn
+      handler: index.askOwners
+
+resources:
+  - key: context
+    path: src/frontend/context.jsx
+  - key: byline
+    path: src/frontend/byline.jsx
+  - key: dashboard
+    path: static/dashboard/build
+
+permissions:
+  content:
+    styles:
+      - unsafe-inline # Atlaskit components inject their styles at runtime
+  external:
+    fetch:
+      backend:
+        - address: bedrock-runtime.us-east-1.amazonaws.com
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - search:confluence
+    - read:confluence-content.all
+    - read:confluence-space.summary
+    - read:page:confluence
+    - storage:app
+    - write:object:jira
+    - read:object:jira
+    - delete:object:jira
+
+app:
+  # One installation per site: Jira is required, Confluence optional (connected afterwards). Separate Jira and
+  # Confluence installations each registered the Rovo agent, so Rovo listed "Unwind" twice.
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
+  runtime:
+    name: nodejs24.x
+  rovo:
+    tag: unwind
+    description: Who depends on a shared API, from owner answers scoped by version, environment and field.
+    keywords:
+      - dependencies
+      - API change
+      - consumers
+  id: ari:cloud:ecosystem::app/19311a16-e657-4789-babe-3288e557274a
