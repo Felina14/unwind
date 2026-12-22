@@ -56,7 +56,6 @@ Code in `src/lib/rules.js` makes each decision. The model only labels evidence.
 - A team with a current "we depend on it" answer that covers the change blocks it.
 - Silence counts as unknown. An unanswered question keeps the case unresolved.
 - An answer about v1 says nothing about v2, and an answer about one field says nothing about another. In those cases Unwind asks again and the panel says why: "it was about other versions", "it didn't say which fields they use".
-- Expiry of an answer exists in the rules engine only (`validUntil` in `rules.js`); the answer form can't set one yet, so answers don't expire.
 - The best outcome Unwind can report is **eligible for owner approval**. It has no "safe to delete" state.
 
 ## AI: Amazon Nova on Bedrock
@@ -122,14 +121,3 @@ Your site needs Rovo for this. To publish records to Rovo, a site admin adds the
 | `src/frontend/` | UI Kit views: the issue status line and the Confluence byline popup |
 | `static/dashboard/` | Custom UI (React + Atlaskit): the issue panel, and Apps → Unwind with API records and **Load demo data** |
 | `seed/seed.js` | The same demo data from your machine with an API token, plus two Confluence pages |
-
-## Known limits
-
-- Without Amazon Nova, Unwind still finds the teams that mention an API but can't sort them: in our evaluation the rules-only labels put 21 of 22 teams under "ambiguous". Every team still gets a question, so nothing is cleared wrongly.
-- Nova labels some mentions by teams that don't use the API as current, such as a security review of the API or the API's name used for something else. Those teams get an unneeded question. Neither the Nova prompt nor the rules were tuned on the evaluation cases.
-- Unwind sees only what you can see. It can't warn about work hidden from you: Jira search leaves out issues you can't open without saying so, so a team whose only evidence sits in a project closed to you won't appear. The coverage report catches a whole product failing, such as Confluence refusing the search, not single hidden issues.
-- Unwind guesses a team name from a `team-xxx` label, then a "Team – title" page prefix, then the project or space name. You can correct the name when you register from a comment.
-- A question's deadline is its due date. Unwind sends no reminders and escalates nothing.
-- Rovo features need Rovo on the site. Without it, everything else works and the panel says Rovo isn't connected.
-- A Rovo chat found and cited the CustomerSync record in 2 of 3 fresh chats during our testing.
-- Uninstalling Unwind leaves its issue properties on Jira issues. A later reinstall on the same site rewrites only the issues in its own storage.
